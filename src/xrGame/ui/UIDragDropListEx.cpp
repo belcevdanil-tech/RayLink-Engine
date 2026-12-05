@@ -459,6 +459,8 @@ void CUIDragDropListEx::SetItem(CUICellItem* itm) //auto
 	}
 
 	Ivector2 dest_cell_pos = m_container->FindFreeCell(itm->GetGridSize());
+	if (dest_cell_pos.x < 0 || dest_cell_pos.y < 0)
+		return; // Anomaly Coop: the list already said why it has no room; never abort on a full list
 
 	SetItem(itm, dest_cell_pos);
 }
@@ -478,7 +480,16 @@ void CUIDragDropListEx::SetItem(CUICellItem* itm, Fvector2 abs_pos) // start at 
 void CUIDragDropListEx::SetItem(CUICellItem* itm, Ivector2 cell_pos) // start at cell
 {
 	if (m_container->AddSimilar(itm)) return;
-	R_ASSERT(m_container->IsRoomFree(cell_pos, itm->GetGridSize()));
+
+	// Anomaly Coop: a cell that cannot take the item is a state the game can survive (a full list, a stale
+	// cell layout); aborting here loses the session. Say what did not fit and leave the item to its caller.
+	if (cell_pos.x < 0 || cell_pos.y < 0 || !m_container->IsRoomFree(cell_pos, itm->GetGridSize()))
+	{
+		const Ivector2 gs = itm->GetGridSize();
+		Msg("! [ui] list '%s' has no room for a %dx%d item at (%d,%d) in %dx%d cells", WindowName().c_str(), gs.x, gs.y,
+		    cell_pos.x, cell_pos.y, CellsCapacity().x, CellsCapacity().y);
+		return;
+	}
 
 	m_container->PlaceItemAtPos(itm, cell_pos);
 
@@ -738,7 +749,7 @@ Ivector2 CUICellContainer::FindFreeCell(const Ivector2& _size)
 	if (m_pParentDragDropList->IsAutoGrow())
 	{
 		Grow();
-		return FindFreeCell(size);
+		return FindFreeCell(_size); // Anomaly Coop: the size above is swapped; do not swap it a second time
 	}
 	else
 	{
@@ -748,9 +759,14 @@ Ivector2 CUICellContainer::FindFreeCell(const Ivector2& _size)
 				if (IsRoomFree(tmp, _size))
 					return tmp;
 
-		R_ASSERT2(0, "there are no free room to place item");
+		// Anomaly Coop: a full list used to abort the whole game from here (an item more than the outfit allows,
+		// a stale cell layout). The caller can live without the item on screen: say what did not fit and let it
+		// skip the item instead of losing the session.
+		Msg("! [ui] list '%s' is full: no room for a %dx%d item in %dx%d cells", m_pParentDragDropList->WindowName().c_str(),
+		    _size.x, _size.y, m_cellsCapacity.x, m_cellsCapacity.y);
+		return Ivector2().set(-1, -1);
 	}
-	return tmp;
+	return Ivector2().set(-1, -1);
 }
 
 bool CUICellContainer::HasFreeSpace(const Ivector2& _size)

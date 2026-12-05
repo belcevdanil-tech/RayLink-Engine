@@ -467,6 +467,31 @@ void CUIActorMenu::InitInventoryContents(CUIDragDropListEx* pBagList)
 		}
 	}
 
+	// Anomaly Coop: the belt list is sized by the outfit (UpdateOutfit), but the inventory can hold more artefacts
+	// than the outfit allows: a coop restore puts the host's belt back with strict placement, which skips
+	// BeltWidth(). Filling the list would then overflow it (FindFreeCell). The game's own answer to a smaller outfit
+	// is the backpack, so move the surplus there first.
+	{
+		CInventory& inv = m_pActorInvOwner->inventory();
+		const u32 belt_width = inv.BeltWidth();
+		u32 moved = 0;
+		for (size_t i = belt_width; i < inv.m_belt.size();)
+		{
+			PIItem item = inv.m_belt[i];
+			if (item && inv.Ruck(item))
+			{
+				++moved;
+				continue; // Ruck() erased this belt entry, the next one took its index
+			}
+			++i;
+		}
+		if (moved)
+			Msg("! [belt] %u artefact(s) moved to the backpack: the outfit allows %u", moved, belt_width);
+		// Even if the inventory refused one (an item that is not ours), never fill the list past its cells.
+		if (inv.m_belt.size() > belt_width)
+			m_pInventoryBeltList->SetCellsCapacity(Ivector2().set((int)inv.m_belt.size(), 1));
+	}
+
 	curr_list = m_pInventoryBeltList;
 	TIItemContainer::iterator itb = m_pActorInvOwner->inventory().m_belt.begin();
 	TIItemContainer::iterator ite = m_pActorInvOwner->inventory().m_belt.end();
@@ -1951,8 +1976,15 @@ void CUIActorMenu::UpdateOutfit()
 		return;
 	}
 
+	// Anomaly Coop: never shrink the list below what it holds. SetCellsCapacity() drops the cells of the surplus
+	// items, and the next fill of the list would then have nowhere to put them.
+	u32 belt_cells = af_count;
+	const u32 belt_items = (u32)m_pActorInvOwner->inventory().m_belt.size();
+	if (belt_items > belt_cells)
+		belt_cells = belt_items;
+
 	Ivector2 afc;
-	afc.x = af_count; //1;
+	afc.x = (int)belt_cells; //1;
 	afc.y = 1; //af_count;
 
 	m_pInventoryBeltList->SetCellsCapacity(afc);

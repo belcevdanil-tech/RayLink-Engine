@@ -1089,7 +1089,18 @@ void on_item_spawn(SInvItemPlace& place, const CSE_Abstract& e)
 		place.slot_id = g->slot;
 		break;
 	}
-	case gear::Place::Belt: place.type = eItemPlaceBelt; break;
+	case gear::Place::Belt:
+	{
+		// Anomaly Coop: Inventory::Take with strict placement trusts the place and CInventory::Belt() skips
+		// CanPutInBelt(), so the belt could end up longer than the outfit allows and the menu list (sized by
+		// BeltWidth) would overflow. If the outfit is already here, the extra things go to the backpack.
+		CInventory& inv = actor->inventory();
+		if (actor->GetOutfit() && inv.m_belt.size() >= inv.BeltWidth())
+			place.type = eItemPlaceRuck;
+		else
+			place.type = eItemPlaceBelt;
+		break;
+	}
 	case gear::Place::Ruck: place.type = eItemPlaceRuck; break;
 	}
 	++g_gear_placed[u32(place.type) & 3u];
@@ -1260,6 +1271,25 @@ void equip_frame()
 		g_gear_logged = true;
 		g_gear_table.clear();
 		g_gear_table_built = false;
+
+		// Anomaly Coop: the belt went back with strict placement (on_item_spawn), which skips BeltWidth(); if the
+		// outfit allows fewer artefacts, the menu list would overflow on its next fill. Move the surplus to the
+		// backpack, where the game itself puts artefacts a smaller outfit cannot hold.
+		if (CActor* actor = smart_cast<CActor*>(Level().CurrentEntity()))
+		{
+			CInventory& inv = actor->inventory();
+			const u32 width = inv.BeltWidth();
+			u32 moved = 0;
+			while (inv.m_belt.size() > width)
+			{
+				PIItem item = inv.m_belt.back();
+				if (!item || !inv.Ruck(item))
+					break;
+				++moved;
+			}
+			if (moved)
+				::Msg("[coop] belt: %u artefact(s) moved to the backpack (the outfit allows %u)", moved, width);
+		}
 	}
 
 	if (now - g_last_check >= kEquipCheckMs)
